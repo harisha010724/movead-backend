@@ -4,8 +4,6 @@ import { campaignDateHasLapsed } from '../../shared/time';
 import { Campaign } from '../campaigns/campaigns.model';
 import { Driver, DriverConsent, Vehicle } from '../drivers/drivers.model';
 
-import * as brandingProofs from '../brandingProofs/brandingProofs.service';
-
 import { CampaignVehicle, Installation, LIVE_ASSIGNMENT } from './installations.model';
 
 export interface EligibilityCheck {
@@ -58,10 +56,6 @@ export async function eligibility(driverId: string): Promise<Eligibility> {
   const consented = consent?.action === 'GRANTED';
   const campaignRunning =
     campaign?.status === 'ACTIVE' && !campaignDateHasLapsed(campaign.endDate);
-  const wrapHold = assignment
-    ? await brandingProofs.earningHold(assignment.id)
-    : { held: false, reason: null };
-
   const vehicleApproved = Boolean(
     vehicle &&
       ['APPROVED', 'AVAILABLE', 'ASSIGNED', 'INSTALLING', 'ACTIVE'].includes(vehicle.status),
@@ -98,9 +92,11 @@ export async function eligibility(driverId: string): Promise<Eligibility> {
      *
      * Operations puts the vehicle on the road from the campaign production
      * board, and this follows that decision. The wrap photos (AC-06) are still
-     * collected, but as evidence after the fact rather than as the gate: a
-     * driver could otherwise sit blocked behind a queue with no screen while
-     * the campaign ran without them.
+     * requested and shown to admins, but as evidence after the fact rather
+     * than as the gate. This check used to fail as well once a photo request
+     * ran past its 24 hours, which locked tracking for a driver whose wrap was
+     * on and whose campaign was running — and the checklist then said the
+     * advertisement was not installed.
      *
      * A paused or finished campaign still fails here. That is what stops the
      * meter, and removing it would keep paying for kilometres nobody bought.
@@ -108,16 +104,14 @@ export async function eligibility(driverId: string): Promise<Eligibility> {
     {
       id: 'ad_installed',
       label: 'Advertisement installed',
-      passed: assignment?.status === 'ACTIVE' && campaignRunning && !wrapHold.held,
-      remedy: wrapHold.held
-        ? wrapHold.reason
-        : adInstalledRemedy(
-            campaign?.status ?? null,
-            assignment?.status ?? null,
-            installation?.status ?? null,
-            installation?.rejectionReason ?? null,
-            campaign?.endDate ?? null,
-          ),
+      passed: assignment?.status === 'ACTIVE' && campaignRunning,
+      remedy: adInstalledRemedy(
+        campaign?.status ?? null,
+        assignment?.status ?? null,
+        installation?.status ?? null,
+        installation?.rejectionReason ?? null,
+        campaign?.endDate ?? null,
+      ),
     },
   ];
 

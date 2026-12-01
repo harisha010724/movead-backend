@@ -387,34 +387,6 @@ export async function readPhotoForDriver(
   return readPhoto(photoId);
 }
 
-/**
- * Whether the live assignment may keep earning.
- *
- * Sending the photos publishes them to the advertiser and keeps the meter
- * running. Rejected or overdue requests pause it.
- */
-export async function earningHold(
-  assignmentId: string,
-): Promise<{ held: boolean; reason: string | null }> {
-  const proof = await BrandingProof.findOne({
-    where: { campaignVehicleId: assignmentId, status: { [Op.in]: OPEN_PROOF } },
-  });
-  if (!proof) return { held: false, reason: null };
-  if (proof.status === 'REJECTED') {
-    return {
-      held: true,
-      reason: proof.rejectionReason ?? 'Photograph the wrap on your vehicle again.',
-    };
-  }
-  if (proof.dueAt.getTime() < Date.now()) {
-    return {
-      held: true,
-      reason: 'Photograph the wrap on your vehicle to keep earning.',
-    };
-  }
-  return { held: false, reason: null };
-}
-
 function capturedAtFrom(claimed: string): Date {
   const at = new Date(claimed);
   if (Number.isNaN(at.getTime())) throw new BadRequestError('capturedAt is not a timestamp.');

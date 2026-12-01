@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, type TestContext } from 'vitest';
 
 import { pingDatabase, sequelize } from '../src/db/sequelize';
+import { BrandingProof } from '../src/modules/brandingProofs/brandingProofs.model';
 
 import { type Agent, client, enrolAndVerify, signIn } from './helpers/admin';
 import { captureMail, type MailInbox } from './helpers/mail';
@@ -157,6 +158,30 @@ describe('wrap-photo checks', () => {
     const again = await driver.get('/v1/driver/branding-proof').expect(200);
     expect(again.body.status).toBe('REQUESTED');
     expect((await driver.get('/v1/driver/eligibility').expect(200)).body.eligible).toBe(true);
+  });
+
+  /*
+   * An overdue photo request used to fail the "Advertisement installed" check,
+   * which locked tracking for a driver whose wrap was on and whose campaign was
+   * running. The photos are evidence for the advertiser now, not the gate.
+   */
+  it('keeps the driver tracking after the photo request is overdue', async () => {
+    const { driver, assignmentId } = await liveVehicle();
+
+    await BrandingProof.update(
+      { dueAt: new Date(Date.now() - 60 * 60 * 1000) },
+      { where: { campaignVehicleId: assignmentId } },
+    );
+
+    const eligibility = (await driver.get('/v1/driver/eligibility').expect(200)).body;
+    expect(eligibility.eligible).toBe(true);
+    const installed = (eligibility.checks as { id: string; passed: boolean; remedy: string | null }[])
+      .find((check) => check.id === 'ad_installed');
+    expect(installed).toMatchObject({ passed: true, remedy: null });
+
+    // Still requested, so the driver is asked for it and admins can see it is outstanding.
+    const current = await driver.get('/v1/driver/branding-proof').expect(200);
+    expect(current.body.status).toBe('REQUESTED');
   });
 
   it('lets the driver start a wrap-photo set without waiting for operations', async () => {
